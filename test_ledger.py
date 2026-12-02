@@ -477,5 +477,77 @@ class TestByHold(unittest.TestCase):
         self.assertEqual(s["by_hold"]["60m+"]["net"], -5.0)
 
 
+class TestByWeekday(unittest.TestCase):
+    # 2026-10-05 is a Monday; that week runs Mon 10-05 .. Sun 10-11.
+    def test_empty_has_no_weekdays(self):
+        s = summarize([])
+        self.assertEqual(s["by_weekday"], {})
+
+    def test_weekday_buckets_in_week_order_and_nets(self):
+        # Inserted Friday first on purpose: buckets print Mon first.
+        recs = (day_exits("2026-10-09", [30])            # Fri
+                + day_exits("2026-10-05", [100, -40])    # Mon
+                + day_exits("2026-10-07", [-10])         # Wed
+                + day_exits("2026-10-12", [50]))         # next Mon pools
+        s = summarize(recs)
+        self.assertEqual(list(s["by_weekday"]), ["Mon", "Wed", "Fri"])
+        self.assertEqual(s["by_weekday"]["Mon"]["net"], 110.0)
+        self.assertEqual(s["by_weekday"]["Mon"]["exits"], 3)
+        self.assertEqual(s["by_weekday"]["Wed"]["net"], -10.0)
+        self.assertEqual(s["by_weekday"]["Fri"]["expectancy"], 30.0)
+        self.assertEqual(s["net"], 130.0)  # weekday nets sum to overall
+
+    def test_weekend_dates_still_bucket(self):
+        recs = (day_exits("2026-10-10", [10])   # Sat
+                + day_exits("2026-10-11", [20]))  # Sun
+        s = summarize(recs)
+        self.assertEqual(list(s["by_weekday"]), ["Sat", "Sun"])
+        self.assertEqual(s["by_weekday"]["Sun"]["net"], 20.0)
+
+    def test_weekday_buckets_carry_path_stats(self):
+        s = summarize(day_exits("2026-10-06", [100, -40, -20]))  # Tue
+        h = s["by_weekday"]["Tue"]
+        self.assertEqual(h["max_drawdown"], 60.0)
+        self.assertEqual(h["current_streak"], -2)
+
+    def test_undated_exits_count_overall_but_not_by_weekday(self):
+        recs = (day_exits("2026-10-05", [10])
+                + exits([20])  # no time at all
+                + [{"event": "exit", "est_pnl": 30, "time": "garbage"}])
+        s = summarize(recs)
+        self.assertEqual(s["exits"], 3)
+        self.assertEqual(s["net"], 60.0)
+        self.assertEqual(s["undated_exits"], 2)
+        self.assertEqual(list(s["by_weekday"]), ["Mon"])
+        self.assertEqual(s["by_weekday"]["Mon"]["net"], 10.0)
+
+    def test_impossible_date_is_unweekdayed(self):
+        # Digit-shaped (passes _day_key) but not a real calendar date.
+        recs = [{"event": "exit", "est_pnl": 15,
+                 "time": "2026-13-40T10:00:00-04:00"}]
+        s = summarize(recs)
+        self.assertEqual(s["exits"], 1)
+        self.assertEqual(s["net"], 15.0)
+        self.assertEqual(s["by_weekday"], {})
+
+    def test_known_week_maps_each_day(self):
+        week = [("2026-10-05", "Mon"), ("2026-10-06", "Tue"),
+                ("2026-10-07", "Wed"), ("2026-10-08", "Thu"),
+                ("2026-10-09", "Fri")]
+        recs = []
+        for i, (day, _label) in enumerate(week):
+            recs += day_exits(day, [float(i + 1)])
+        s = summarize(recs)
+        self.assertEqual(list(s["by_weekday"]),
+                         ["Mon", "Tue", "Wed", "Thu", "Fri"])
+        for i, (_day, label) in enumerate(week):
+            self.assertEqual(s["by_weekday"][label]["net"], float(i + 1))
+
+    def test_entries_do_not_create_weekday_buckets(self):
+        recs = [{"event": "entry", "time": "2026-10-05T09:45:00-04:00"}]
+        s = summarize(recs)
+        self.assertEqual(s["by_weekday"], {})
+
+
 if __name__ == "__main__":
     unittest.main()

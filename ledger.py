@@ -78,11 +78,29 @@ a negative duration (clock skew or a hand-edited ledger) lands in
 no hold bucket and is counted as `unheld_exits`; its P&L still
 counts in every other stat.
 
+v2.16 adds the weekday cut: the same stats per weekday of exit
+(Mon-Sun, derived from the exit's ET calendar date). by_day lists
+each date on its own and the day aggregates pool every date
+together, so neither answers whether the weekday itself matters —
+and for a 0DTE scalper it plausibly does: Monday trades open after
+a two-day news gap, Friday trades carry weekend-avoidance pressure
+into the flatten, and midweek sessions are the plainest regime.
+Grouping the same dates by weekday pools enough exits per bucket
+to read that shape where a single date is mostly noise. A priced
+exit with no usable date lands in no weekday bucket; that is
+exactly the `undated_exits` set (the weekday comes from the date
+alone), so no separate counter is kept. A syntactically plausible
+but impossible date (e.g. month 13) is undated for this cut too.
+
 Pure functions, no network and no file IO in the math: callers pass
 parsed ledger records in. Reporting only — nothing here changes
 trading, sizing, or guard behavior. Estimates, not broker fills;
 reconcile.py remains the fill-based check.
 """
+
+# Weekday labels in week order (Monday first, matching
+# datetime.date.weekday()); by_weekday prints in this order.
+WEEKDAY_LABELS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
 # Hold-time buckets in session order: (label, upper bound in minutes,
 # exclusive). Anything at or past the last bound lands in HOLD_OVERFLOW.
@@ -205,6 +223,26 @@ def _day_key(rec):
             and t[8:10].isdigit()):
         return t[:10]
     return None
+
+
+def _weekday_key(rec):
+    """Weekday label (``Mon`` .. ``Sun``) from a record's ET date.
+
+    Derived from _day_key's YYYY-MM-DD prefix via datetime.date, so
+    no timezone conversion is involved. A record with no usable
+    date yields None, and so does a digit-shaped but impossible
+    date (month 13, day 40) that _day_key alone would pass — the
+    date constructor rejects it rather than inventing a weekday.
+    """
+    from datetime import date
+    day = _day_key(rec)
+    if day is None:
+        return None
+    try:
+        d = date(int(day[:4]), int(day[5:7]), int(day[8:10]))
+    except ValueError:
+        return None
+    return WEEKDAY_LABELS[d.weekday()]
 
 
 def _hour_key(rec):
@@ -362,6 +400,9 @@ def summarize(records, guard_target=DEFAULT_GUARD_TARGET,
     `by_side`, `by_signal`, `by_hold`, `by_day`, and `by_hour`
     breakdowns (same
     stat shape; `by_day` values also carry that day's `entries`),
+    plus `by_weekday` (same stat shape, Mon-Sun order; a priced exit
+    with no usable or impossible date lands in no weekday bucket —
+    that set is exactly `undated_exits`),
     `entries`, `recovered_exits`, `hold` (hold-time aggregates), and `days` (day-level aggregates
     from _day_aggregates, judged against guard_target /
     guard_max_loss).
@@ -408,6 +449,7 @@ def summarize(records, guard_target=DEFAULT_GUARD_TARGET,
     by_signal = {}
     by_hold = {}
     by_hour = {}
+    by_weekday = {}
     day_pnls = {}    # date -> [exit P&Ls in ledger order]
     day_entries = {}  # date -> entry count
     open_entries = {}  # symbol -> [entry records in ledger order]
@@ -465,6 +507,9 @@ def summarize(records, guard_target=DEFAULT_GUARD_TARGET,
             untimed_exits += 1
         else:
             by_hour.setdefault(hour, []).append(pnl)
+        weekday = _weekday_key(rec)
+        if weekday is not None:
+            by_weekday.setdefault(weekday, []).append(pnl)
         day = _day_key(rec)
         if day is None:
             undated_exits += 1
@@ -488,6 +533,9 @@ def summarize(records, guard_target=DEFAULT_GUARD_TARGET,
     out["by_hold"] = {k: _stats(by_hold[k]) for k in _hold_order
                       if k in by_hold}
     out["by_hour"] = {k: _stats(v) for k, v in sorted(by_hour.items())}
+    # Weekday buckets print in week order, not alphabetical order.
+    out["by_weekday"] = {k: _stats(by_weekday[k]) for k in WEEKDAY_LABELS
+                         if k in by_weekday}
     by_day = {}
     for day in sorted(day_pnls):
         stats = _stats(day_pnls[day])
