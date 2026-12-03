@@ -549,5 +549,100 @@ class TestByWeekday(unittest.TestCase):
         self.assertEqual(s["by_weekday"], {})
 
 
+def entry_hour_pair(pnl, entry_time, exit_time, symbol="QQQ", **kw):
+    return [{"event": "entry", "symbol": symbol,
+             "time": entry_time, "reason": "vwap-cross-up"},
+            {"event": "exit", "symbol": symbol, "est_pnl": pnl,
+             "time": exit_time, **kw}]
+
+
+class TestByEntryHour(unittest.TestCase):
+    def test_empty_has_no_entry_hours(self):
+        s = summarize([])
+        self.assertEqual(s["by_entry_hour"], {})
+        self.assertEqual(s["unentrytimed_exits"], 0)
+
+    def test_entry_hour_buckets_use_entry_time_not_exit_time(self):
+        # Entered 09, flattened 15: buckets under 09, not 15.
+        recs = (entry_hour_pair(100, D + "09:35:00-04:00",
+                                D + "15:45:00-04:00")
+                + entry_hour_pair(-40, D + "09:50:00-04:00",
+                                  D + "10:05:00-04:00")
+                + entry_hour_pair(30, D + "14:10:00-04:00",
+                                  D + "14:20:00-04:00"))
+        s = summarize(recs)
+        self.assertEqual(list(s["by_entry_hour"]), ["09", "14"])
+        self.assertEqual(s["by_entry_hour"]["09"]["net"], 60.0)
+        self.assertEqual(s["by_entry_hour"]["09"]["exits"], 2)
+        self.assertEqual(s["by_entry_hour"]["14"]["expectancy"], 30.0)
+        self.assertEqual(s["net"], 90.0)  # entry-hour nets sum to overall
+        # The same exits bucket differently by (exit) hour.
+        self.assertEqual(list(s["by_hour"]), ["10", "14", "15"])
+        self.assertEqual(s["unentrytimed_exits"], 0)
+
+    def test_entry_hour_buckets_sort_in_session_order(self):
+        recs = (entry_hour_pair(30, D + "15:00:00-04:00",
+                                D + "15:10:00-04:00")
+                + entry_hour_pair(10, D + "09:00:00-04:00",
+                                  D + "09:05:00-04:00"))
+        s = summarize(recs)
+        self.assertEqual(list(s["by_entry_hour"]), ["09", "15"])
+
+    def test_entry_hour_buckets_carry_path_stats(self):
+        recs = (entry_hour_pair(100, D + "10:00:00-04:00",
+                                D + "10:05:00-04:00")
+                + entry_hour_pair(-40, D + "10:20:00-04:00",
+                                  D + "10:25:00-04:00")
+                + entry_hour_pair(-20, D + "10:40:00-04:00",
+                                  D + "10:45:00-04:00"))
+        h = summarize(recs)["by_entry_hour"]["10"]
+        self.assertEqual(h["max_drawdown"], 60.0)
+        self.assertEqual(h["current_streak"], -2)
+
+    def test_unentrytimed_exits_count_overall_but_not_by_entry_hour(self):
+        recs = (entry_hour_pair(10, D + "09:00:00-04:00",
+                                D + "09:03:00-04:00")
+                + [sig_exit(20, time=D + "10:00:00-04:00")]  # no entry
+                + entry_hour_pair(30, "garbage", D + "11:00:00-04:00")
+                + entry_hour_pair(40, "2026-10-05", D + "12:00:00-04:00"))
+        s = summarize(recs)
+        self.assertEqual(s["exits"], 4)
+        self.assertEqual(s["net"], 100.0)
+        self.assertEqual(s["unentrytimed_exits"], 3)
+        self.assertEqual(list(s["by_entry_hour"]), ["09"])
+        self.assertEqual(s["by_entry_hour"]["09"]["net"], 10.0)
+
+    def test_entrytimed_gap_is_distinct_from_untimed_and_unsignaled(self):
+        # Entry exists with a usable time but the EXIT time is garbage:
+        # untimed (exit) yet still entry-timed; signal still pairs.
+        recs = entry_hour_pair(25, D + "09:00:00-04:00", "garbage")
+        s = summarize(recs)
+        self.assertEqual(s["untimed_exits"], 1)
+        self.assertEqual(s["unentrytimed_exits"], 0)
+        self.assertEqual(s["unsignaled_exits"], 0)
+        self.assertEqual(s["by_entry_hour"]["09"]["net"], 25.0)
+
+    def test_unpriced_exit_consumes_entry_but_is_not_unentrytimed(self):
+        recs = ([{"event": "entry", "symbol": "QQQ",
+                  "time": D + "09:00:00-04:00", "reason": "vwap-cross-up"},
+                 {"event": "exit", "symbol": "QQQ",
+                  "time": D + "09:05:00-04:00"}]  # unpriced exit
+                + [sig_exit(25, time=D + "09:20:00-04:00")])
+        s = summarize(recs)
+        self.assertEqual(s["unpriced_exits"], 1)
+        # Only the unpaired priced exit counts.
+        self.assertEqual(s["unentrytimed_exits"], 1)
+        self.assertEqual(s["by_entry_hour"], {})
+
+    def test_entry_hour_pairing_is_per_symbol(self):
+        recs = (entry_hour_pair(10, D + "09:00:00-04:00",
+                                D + "09:03:00-04:00", symbol="QQQ")
+                + entry_hour_pair(-5, D + "13:00:00-04:00",
+                                  D + "13:30:00-04:00", symbol="SPY"))
+        s = summarize(recs)
+        self.assertEqual(s["by_entry_hour"]["09"]["net"], 10.0)
+        self.assertEqual(s["by_entry_hour"]["13"]["net"], -5.0)
+
+
 if __name__ == "__main__":
     unittest.main()

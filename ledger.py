@@ -78,6 +78,20 @@ a negative duration (clock skew or a hand-edited ledger) lands in
 no hold bucket and is counted as `unheld_exits`; its P&L still
 counts in every other stat.
 
+v2.17 adds the entry-hour cut: the same stats per ET hour of
+ENTRY (from the paired entry record, via the same pairing as
+by_signal / by_hold). Every earlier time cut groups an exit by
+when it CLOSED — exit hour, exit weekday, exit day — and the
+15:45 flatten plus ATR exits mean exit hour mostly says when a
+trade ended, not when the system chose to take it. Entry hour is
+the decision: an opening-drive entry at 09:xx fired on fresh
+range/VWAP information, while a 14:xx entry chases a move that
+has already happened with theta at its steepest. Pooling them
+hides whether late entries earn anything at all. A priced exit
+with no paired entry, or a paired entry with no usable hour,
+lands in no entry-hour bucket and is counted as
+`unentrytimed_exits`; its P&L still counts in every other stat.
+
 v2.16 adds the weekday cut: the same stats per weekday of exit
 (Mon-Sun, derived from the exit's ET calendar date). by_day lists
 each date on its own and the day aggregates pool every date
@@ -400,6 +414,9 @@ def summarize(records, guard_target=DEFAULT_GUARD_TARGET,
     `by_side`, `by_signal`, `by_hold`, `by_day`, and `by_hour`
     breakdowns (same
     stat shape; `by_day` values also carry that day's `entries`),
+    plus `by_entry_hour` (same stat shape, session order; a priced
+    exit with no paired entry or no usable entry hour lands in no
+    entry-hour bucket and is counted as `unentrytimed_exits`),
     plus `by_weekday` (same stat shape, Mon-Sun order; a priced exit
     with no usable or impossible date lands in no weekday bucket —
     that set is exactly `undated_exits`),
@@ -433,6 +450,16 @@ def summarize(records, guard_target=DEFAULT_GUARD_TARGET,
     on either record, or a negative duration — counts everywhere
     except `by_hold` and is counted as `unheld_exits`. `hold`
     aggregates the usable durations (mean / median / min / max).
+
+    `by_entry_hour` reuses that same pairing too: a priced exit
+    buckets by the ET hour of its paired entry's `time`, not its
+    own exit time. A priced exit with no paired entry, or whose
+    entry has no usable hour, counts everywhere except
+    `by_entry_hour` and is counted as `unentrytimed_exits` — a
+    distinct gap from `untimed_exits` (the exit's own time) and
+    from `unsignaled_exits` (an entry can exist and still carry
+    no usable time, and an entry with a usable time but no
+    `reason` is signaled as "?" yet still entry-timed).
     """
     entries = 0
     unpriced_exits = 0
@@ -441,6 +468,7 @@ def summarize(records, guard_target=DEFAULT_GUARD_TARGET,
     untimed_exits = 0
     unsignaled_exits = 0
     unheld_exits = 0
+    unentrytimed_exits = 0
     all_pnls = []
     holds = []
     by_reason = {}
@@ -449,6 +477,7 @@ def summarize(records, guard_target=DEFAULT_GUARD_TARGET,
     by_signal = {}
     by_hold = {}
     by_hour = {}
+    by_entry_hour = {}
     by_weekday = {}
     day_pnls = {}    # date -> [exit P&Ls in ledger order]
     day_entries = {}  # date -> entry count
@@ -507,6 +536,11 @@ def summarize(records, guard_target=DEFAULT_GUARD_TARGET,
             untimed_exits += 1
         else:
             by_hour.setdefault(hour, []).append(pnl)
+        entry_hour = _hour_key(entry_rec) if entry_rec is not None else None
+        if entry_hour is None:
+            unentrytimed_exits += 1
+        else:
+            by_entry_hour.setdefault(entry_hour, []).append(pnl)
         weekday = _weekday_key(rec)
         if weekday is not None:
             by_weekday.setdefault(weekday, []).append(pnl)
@@ -523,6 +557,7 @@ def summarize(records, guard_target=DEFAULT_GUARD_TARGET,
     out["untimed_exits"] = untimed_exits
     out["unsignaled_exits"] = unsignaled_exits
     out["unheld_exits"] = unheld_exits
+    out["unentrytimed_exits"] = unentrytimed_exits
     out["hold"] = _hold_aggregates(holds)
     out["by_reason"] = {k: _stats(v) for k, v in sorted(by_reason.items())}
     out["by_symbol"] = {k: _stats(v) for k, v in sorted(by_symbol.items())}
@@ -533,6 +568,8 @@ def summarize(records, guard_target=DEFAULT_GUARD_TARGET,
     out["by_hold"] = {k: _stats(by_hold[k]) for k in _hold_order
                       if k in by_hold}
     out["by_hour"] = {k: _stats(v) for k, v in sorted(by_hour.items())}
+    out["by_entry_hour"] = {k: _stats(v)
+                            for k, v in sorted(by_entry_hour.items())}
     # Weekday buckets print in week order, not alphabetical order.
     out["by_weekday"] = {k: _stats(by_weekday[k]) for k in WEEKDAY_LABELS
                          if k in by_weekday}

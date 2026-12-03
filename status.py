@@ -112,6 +112,10 @@ else:
         print(f"  by hour {_hour} ET: {_v['exits']} exits, "
               f"net {_v['net']:+.2f}, expectancy {_v['expectancy']:+.2f}, "
               f"win rate {_v['win_rate']:.1%}")
+    for _hour, _v in _s["by_entry_hour"].items():
+        print(f"  by entry hour {_hour} ET: {_v['exits']} exits, "
+              f"net {_v['net']:+.2f}, expectancy {_v['expectancy']:+.2f}, "
+              f"win rate {_v['win_rate']:.1%}")
     for _wd, _v in _s["by_weekday"].items():
         print(f"  by weekday {_wd}: {_v['exits']} exits, "
               f"net {_v['net']:+.2f}, expectancy {_v['expectancy']:+.2f}, "
@@ -133,6 +137,9 @@ else:
     if _s["unheld_exits"]:
         print(f"  note: {_s['unheld_exits']} exits have no usable hold "
               f"time and are excluded from the by-hold stats")
+    if _s["unentrytimed_exits"]:
+        print(f"  note: {_s['unentrytimed_exits']} exits have no usable "
+              f"entry time and are excluded from the by-entry-hour stats")
     if _s["recovered_exits"]:
         print(f"  note: {_s['recovered_exits']} exits were on recovered "
               f"positions (P&L measured from recovery price)")
