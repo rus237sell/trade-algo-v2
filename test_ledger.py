@@ -644,5 +644,96 @@ class TestByEntryHour(unittest.TestCase):
         self.assertEqual(s["by_entry_hour"]["13"]["net"], -5.0)
 
 
+class TestBySymbolSignal(unittest.TestCase):
+    def test_empty_has_no_cross_buckets(self):
+        s = summarize([])
+        self.assertEqual(s["by_symbol_signal"], {})
+
+    def test_cross_buckets_split_symbol_and_signal(self):
+        recs = [sig_entry("vwap-cross-up", symbol="QQQ"), sig_exit(100),
+                sig_entry("orb-breakout-up", symbol="QQQ"),
+                sig_exit(-40, symbol="QQQ"),
+                sig_entry("vwap-cross-up", symbol="SPY"),
+                sig_exit(30, symbol="SPY")]
+        s = summarize(recs)
+        self.assertEqual(list(s["by_symbol_signal"]),
+                         ["QQQ / orb-breakout-up", "QQQ / vwap-cross-up",
+                          "SPY / vwap-cross-up"])
+        self.assertEqual(s["by_symbol_signal"]["QQQ / vwap-cross-up"]["net"],
+                         100.0)
+        self.assertEqual(
+            s["by_symbol_signal"]["QQQ / orb-breakout-up"]["expectancy"],
+            -40.0)
+        self.assertEqual(s["by_symbol_signal"]["SPY / vwap-cross-up"]["net"],
+                         30.0)
+        self.assertEqual(s["net"], 90.0)  # cross nets sum to overall
+
+    def test_cross_cut_unpools_what_both_parent_cuts_pool(self):
+        # VWAP earns on QQQ and bleeds on IWM: pooled by_signal reads
+        # +10 net, pooled by_symbol hides the trigger split entirely.
+        recs = [sig_entry("vwap-cross-up", symbol="QQQ"),
+                sig_exit(60, symbol="QQQ"),
+                sig_entry("vwap-cross-up", symbol="IWM"),
+                sig_exit(-50, symbol="IWM")]
+        s = summarize(recs)
+        self.assertEqual(s["by_signal"]["vwap-cross-up"]["net"], 10.0)
+        self.assertEqual(s["by_symbol_signal"]["QQQ / vwap-cross-up"]["net"],
+                         60.0)
+        self.assertEqual(s["by_symbol_signal"]["IWM / vwap-cross-up"]["net"],
+                         -50.0)
+
+    def test_unsignaled_exit_counts_overall_but_not_cross(self):
+        recs = [sig_exit(45, symbol="SPY")]  # no entry ahead of it
+        s = summarize(recs)
+        self.assertEqual(s["exits"], 1)
+        self.assertEqual(s["net"], 45.0)
+        self.assertEqual(s["by_symbol_signal"], {})
+        self.assertEqual(s["unsignaled_exits"], 1)
+
+    def test_missing_entry_reason_buckets_unknown_signal(self):
+        recs = [{"event": "entry", "symbol": "SPY"}, sig_exit(15, symbol="SPY")]
+        s = summarize(recs)
+        self.assertEqual(list(s["by_symbol_signal"]), ["SPY / ?"])
+        self.assertEqual(s["by_symbol_signal"]["SPY / ?"]["net"], 15.0)
+
+    def test_cross_buckets_carry_path_stats(self):
+        recs = [sig_entry("ema50-cross-dn", symbol="IWM"),
+                sig_exit(100, symbol="IWM"),
+                sig_entry("ema50-cross-dn", symbol="IWM"),
+                sig_exit(-40, symbol="IWM"),
+                sig_entry("ema50-cross-dn", symbol="IWM"),
+                sig_exit(-20, symbol="IWM")]
+        h = summarize(recs)["by_symbol_signal"]["IWM / ema50-cross-dn"]
+        self.assertEqual(h["max_drawdown"], 60.0)
+        self.assertEqual(h["current_streak"], -2)
+
+    def test_occ_match_pairs_cross_bucket_per_contract(self):
+        recs = [sig_entry("vwap-cross-up", symbol="QQQ",
+                          occ="QQQ260105C00500000"),
+                sig_entry("orb-breakout-up", symbol="QQQ",
+                          occ="QQQ260105C00510000"),
+                sig_exit(70, occ="QQQ260105C00510000"),
+                sig_exit(-20, occ="QQQ260105C00500000")]
+        s = summarize(recs)
+        self.assertEqual(
+            s["by_symbol_signal"]["QQQ / orb-breakout-up"]["net"], 70.0)
+        self.assertEqual(
+            s["by_symbol_signal"]["QQQ / vwap-cross-up"]["net"], -20.0)
+
+    def test_unpriced_exit_consumes_entry_but_is_not_crossed(self):
+        recs = [sig_entry("vwap-cross-up", symbol="QQQ"),
+                {"event": "exit", "symbol": "QQQ"},  # unpriced exit
+                sig_exit(25, symbol="QQQ")]  # nothing left to pair with
+        s = summarize(recs)
+        self.assertEqual(s["unpriced_exits"], 1)
+        self.assertEqual(s["unsignaled_exits"], 1)
+        self.assertEqual(s["by_symbol_signal"], {})
+
+    def test_open_entry_alone_creates_no_cross_bucket(self):
+        recs = [sig_entry("orb-breakdown-dn", symbol="SPY")]
+        s = summarize(recs)
+        self.assertEqual(s["by_symbol_signal"], {})
+
+
 if __name__ == "__main__":
     unittest.main()

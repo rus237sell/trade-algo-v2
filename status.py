@@ -98,6 +98,10 @@ else:
             print(f"  by {_label} {_k}: {_v['exits']} exits, "
                   f"net {_v['net']:+.2f}, expectancy {_v['expectancy']:+.2f}, "
                   f"win rate {_v['win_rate']:.1%}")
+    for _k, _v in _s["by_symbol_signal"].items():
+        print(f"  by symbol-signal {_k}: {_v['exits']} exits, "
+              f"net {_v['net']:+.2f}, expectancy {_v['expectancy']:+.2f}, "
+              f"win rate {_v['win_rate']:.1%}")
     _h = _s["hold"]
     if _h["timed_exits"]:
         print(f"  hold time: avg {_h['avg_hold_min']:.1f} min | "

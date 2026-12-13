@@ -92,6 +92,22 @@ with no paired entry, or a paired entry with no usable hour,
 lands in no entry-hour bucket and is counted as
 `unentrytimed_exits`; its P&L still counts in every other stat.
 
+v2.18 adds the symbol x signal cross cut: the same stats per
+(symbol, entry signal) pair, keyed "SYMBOL / signal" and reusing
+the by_signal pairing. by_symbol pools every trigger on an
+underlying together and by_signal pools every underlying a
+trigger fired on, so neither answers whether a trigger works on
+one underlying and fails on another — and the three underlyings
+are not interchangeable for a breakout system: QQQ is the most
+liquid and trend-prone, SPY the broadest, IWM the noisiest. A
+VWAP cross that earns on QQQ and bleeds on IWM reads as a wash
+in both pooled cuts and as two clear facts in the cross cut.
+A priced exit with no paired entry lands in no cross bucket;
+that set is exactly `unsignaled_exits` (the signal comes from
+the entry alone), so no separate counter is kept. An entry
+whose `reason` is missing buckets its exit under
+"SYMBOL / ?", matching by_signal's unknown bucket.
+
 v2.16 adds the weekday cut: the same stats per weekday of exit
 (Mon-Sun, derived from the exit's ET calendar date). by_day lists
 each date on its own and the day aggregates pool every date
@@ -414,6 +430,10 @@ def summarize(records, guard_target=DEFAULT_GUARD_TARGET,
     `by_side`, `by_signal`, `by_hold`, `by_day`, and `by_hour`
     breakdowns (same
     stat shape; `by_day` values also carry that day's `entries`),
+    plus `by_symbol_signal` (same stat shape, keyed
+    "SYMBOL / signal" in sorted order; a priced exit with no
+    paired entry lands in no cross bucket — that set is exactly
+    `unsignaled_exits`),
     plus `by_entry_hour` (same stat shape, session order; a priced
     exit with no paired entry or no usable entry hour lands in no
     entry-hour bucket and is counted as `unentrytimed_exits`),
@@ -475,6 +495,7 @@ def summarize(records, guard_target=DEFAULT_GUARD_TARGET,
     by_symbol = {}
     by_side = {}
     by_signal = {}
+    by_symbol_signal = {}
     by_hold = {}
     by_hour = {}
     by_entry_hour = {}
@@ -525,6 +546,9 @@ def summarize(records, guard_target=DEFAULT_GUARD_TARGET,
             unsignaled_exits += 1
         else:
             by_signal.setdefault(signal, []).append(pnl)
+            by_symbol_signal.setdefault(
+                f"{rec.get('symbol') or '?'} / {signal}",
+                []).append(pnl)
         hold_key = _hold_key(entry_rec, rec)
         if hold_key is None:
             unheld_exits += 1
@@ -563,6 +587,8 @@ def summarize(records, guard_target=DEFAULT_GUARD_TARGET,
     out["by_symbol"] = {k: _stats(v) for k, v in sorted(by_symbol.items())}
     out["by_side"] = {k: _stats(v) for k, v in sorted(by_side.items())}
     out["by_signal"] = {k: _stats(v) for k, v in sorted(by_signal.items())}
+    out["by_symbol_signal"] = {k: _stats(v) for k, v in
+                               sorted(by_symbol_signal.items())}
     # Hold buckets print in session order, not alphabetical order.
     _hold_order = [label for label, _ in HOLD_BUCKETS] + [HOLD_OVERFLOW]
     out["by_hold"] = {k: _stats(by_hold[k]) for k in _hold_order
