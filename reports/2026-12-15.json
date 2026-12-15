@@ -1,0 +1,52 @@
+{
+ "status": "final",
+ "generated_at": "2026-12-15T15:55:09.631104-05:00",
+ "source": "alpaca-fills",
+ "farm": {
+  "trades": 2,
+  "wins": 2,
+  "losses": 0,
+  "pnl": 541.0,
+  "win_rate": 1.0,
+  "avg_win": 270.5,
+  "avg_loss": null,
+  "payoff": null,
+  "breakeven_win_rate": null,
+  "expectancy": 270.5,
+  "profit_factor": Infinity,
+  "max_drawdown": null,
+  "avg_hold_min": null
+ },
+ "houses": {
+  "QQQ": {
+   "trades": 2,
+   "wins": 2,
+   "losses": 0,
+   "pnl": 541.0,
+   "win_rate": 1.0,
+   "avg_win": 270.5,
+   "avg_loss": null,
+   "payoff": null,
+   "breakeven_win_rate": null,
+   "expectancy": 270.5,
+   "profit_factor": Infinity,
+   "max_drawdown": null,
+   "avg_hold_min": null
+  }
+ },
+ "health": {
+  "positions_at_close": 0,
+  "open_positions": [],
+  "data_lag_min": null,
+  "halts": null,
+  "pnl_estimated": true,
+  "unmatched_closes": 0
+ },
+ "reconciliation": {
+  "bot_estimated_pnl": 0.0,
+  "broker_realized_pnl": 541.0,
+  "difference": 541.0,
+  "avg_slippage_per_contract": 38.6429,
+  "contracts_closed": 14
+ }
+}
