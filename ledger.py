@@ -108,6 +108,19 @@ the entry alone), so no separate counter is kept. An entry
 whose `reason` is missing buckets its exit under
 "SYMBOL / ?", matching by_signal's unknown bucket.
 
+v2.19 adds the symbol x weekday cross cut: the same stats per
+(symbol, weekday of exit) pair, keyed "SYMBOL / Mon" etc. and
+ordered by symbol, then Mon-Sun. by_symbol pools every weekday
+on an underlying together and by_weekday pools every underlying
+on a weekday together, so neither answers whether a weekday
+effect is broad or just one underlying misbehaving on that day —
+a Monday gap that hurts IWM (the noisiest underlying) and leaves
+QQQ alone reads as a small pooled Monday dip and a small pooled
+IWM dip, and as one clear fact in the cross cut. A priced exit
+with no usable or impossible date lands in no cross bucket; that
+set is exactly `undated_exits` (the weekday comes from the exit's
+date alone), so no separate counter is kept.
+
 v2.16 adds the weekday cut: the same stats per weekday of exit
 (Mon-Sun, derived from the exit's ET calendar date). by_day lists
 each date on its own and the day aggregates pool every date
@@ -440,6 +453,10 @@ def summarize(records, guard_target=DEFAULT_GUARD_TARGET,
     plus `by_weekday` (same stat shape, Mon-Sun order; a priced exit
     with no usable or impossible date lands in no weekday bucket —
     that set is exactly `undated_exits`),
+    plus `by_symbol_weekday` (same stat shape, keyed
+    "SYMBOL / Mon" etc., ordered by symbol then Mon-Sun; a priced
+    exit with no usable or impossible date lands in no cross
+    bucket — that set is exactly `undated_exits`),
     `entries`, `recovered_exits`, `hold` (hold-time aggregates), and `days` (day-level aggregates
     from _day_aggregates, judged against guard_target /
     guard_max_loss).
@@ -496,6 +513,7 @@ def summarize(records, guard_target=DEFAULT_GUARD_TARGET,
     by_side = {}
     by_signal = {}
     by_symbol_signal = {}
+    by_symbol_weekday = {}
     by_hold = {}
     by_hour = {}
     by_entry_hour = {}
@@ -568,6 +586,9 @@ def summarize(records, guard_target=DEFAULT_GUARD_TARGET,
         weekday = _weekday_key(rec)
         if weekday is not None:
             by_weekday.setdefault(weekday, []).append(pnl)
+            by_symbol_weekday.setdefault(
+                f"{rec.get('symbol') or '?'} / {weekday}",
+                []).append(pnl)
         day = _day_key(rec)
         if day is None:
             undated_exits += 1
@@ -599,6 +620,14 @@ def summarize(records, guard_target=DEFAULT_GUARD_TARGET,
     # Weekday buckets print in week order, not alphabetical order.
     out["by_weekday"] = {k: _stats(by_weekday[k]) for k in WEEKDAY_LABELS
                          if k in by_weekday}
+    # Cross buckets order by symbol, then Mon-Sun within the symbol.
+    def _sw_order(item):
+        sym, _, wd = item[0].rpartition(" / ")
+        return (sym, WEEKDAY_LABELS.index(wd)
+                if wd in WEEKDAY_LABELS else len(WEEKDAY_LABELS))
+    out["by_symbol_weekday"] = {
+        k: _stats(v) for k, v in sorted(by_symbol_weekday.items(),
+                                        key=_sw_order)}
     by_day = {}
     for day in sorted(day_pnls):
         stats = _stats(day_pnls[day])

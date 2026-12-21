@@ -735,5 +735,84 @@ class TestBySymbolSignal(unittest.TestCase):
         self.assertEqual(s["by_symbol_signal"], {})
 
 
+class TestBySymbolWeekday(unittest.TestCase):
+    # 2026-10-05 is a Monday; that week runs Mon 10-05 .. Sun 10-11.
+    def test_empty_has_no_cross_buckets(self):
+        s = summarize([])
+        self.assertEqual(s["by_symbol_weekday"], {})
+
+    def test_cross_buckets_split_symbol_and_weekday_in_order(self):
+        # Inserted out of order on purpose: buckets order by symbol,
+        # then Mon-Sun within the symbol.
+        recs = (day_exits("2026-10-09", [30], symbol="QQQ")      # Fri
+                + day_exits("2026-10-05", [100, -40], symbol="QQQ")  # Mon
+                + day_exits("2026-10-05", [-10], symbol="SPY")   # Mon
+                + day_exits("2026-10-07", [20], symbol="IWM"))   # Wed
+        s = summarize(recs)
+        self.assertEqual(list(s["by_symbol_weekday"]),
+                         ["IWM / Wed", "QQQ / Mon", "QQQ / Fri",
+                          "SPY / Mon"])
+        self.assertEqual(s["by_symbol_weekday"]["QQQ / Mon"]["net"], 60.0)
+        self.assertEqual(s["by_symbol_weekday"]["QQQ / Mon"]["exits"], 2)
+        self.assertEqual(s["by_symbol_weekday"]["QQQ / Fri"]["expectancy"],
+                         30.0)
+        self.assertEqual(s["by_symbol_weekday"]["SPY / Mon"]["net"], -10.0)
+        self.assertEqual(s["net"], 100.0)  # cross nets sum to overall
+
+    def test_cross_cut_unpools_what_both_parent_cuts_pool(self):
+        # Monday earns on QQQ and bleeds on IWM: pooled by_weekday
+        # reads +10 for Monday, pooled by_symbol hides the day split.
+        recs = (day_exits("2026-10-05", [60], symbol="QQQ")
+                + day_exits("2026-10-05", [-50], symbol="IWM"))
+        s = summarize(recs)
+        self.assertEqual(s["by_weekday"]["Mon"]["net"], 10.0)
+        self.assertEqual(s["by_symbol_weekday"]["QQQ / Mon"]["net"], 60.0)
+        self.assertEqual(s["by_symbol_weekday"]["IWM / Mon"]["net"], -50.0)
+
+    def test_same_symbol_weekday_pools_across_weeks(self):
+        recs = (day_exits("2026-10-05", [40], symbol="QQQ")   # Mon wk 1
+                + day_exits("2026-10-12", [25], symbol="QQQ"))  # Mon wk 2
+        s = summarize(recs)
+        self.assertEqual(list(s["by_symbol_weekday"]), ["QQQ / Mon"])
+        self.assertEqual(s["by_symbol_weekday"]["QQQ / Mon"]["net"], 65.0)
+        self.assertEqual(s["by_symbol_weekday"]["QQQ / Mon"]["exits"], 2)
+
+    def test_cross_buckets_carry_path_stats(self):
+        recs = day_exits("2026-10-06", [100, -40, -20], symbol="IWM")  # Tue
+        h = summarize(recs)["by_symbol_weekday"]["IWM / Tue"]
+        self.assertEqual(h["max_drawdown"], 60.0)
+        self.assertEqual(h["current_streak"], -2)
+
+    def test_undated_exits_count_overall_but_not_cross(self):
+        recs = (day_exits("2026-10-05", [10], symbol="QQQ")
+                + exits([20], symbol="QQQ")  # no time at all
+                + [{"event": "exit", "est_pnl": 30, "symbol": "QQQ",
+                    "time": "garbage"}])
+        s = summarize(recs)
+        self.assertEqual(s["exits"], 3)
+        self.assertEqual(s["net"], 60.0)
+        self.assertEqual(s["undated_exits"], 2)
+        self.assertEqual(list(s["by_symbol_weekday"]), ["QQQ / Mon"])
+        self.assertEqual(s["by_symbol_weekday"]["QQQ / Mon"]["net"], 10.0)
+
+    def test_impossible_date_is_uncrossed(self):
+        recs = [{"event": "exit", "est_pnl": 15, "symbol": "SPY",
+                 "time": "2026-13-40T10:00:00-04:00"}]
+        s = summarize(recs)
+        self.assertEqual(s["exits"], 1)
+        self.assertEqual(s["net"], 15.0)
+        self.assertEqual(s["by_symbol_weekday"], {})
+
+    def test_entries_and_missing_symbol_bucket(self):
+        # An entry alone creates no bucket; a priced exit with no
+        # symbol buckets under "? / Mon", matching by_symbol's "?".
+        recs = ([{"event": "entry", "symbol": "QQQ",
+                  "time": "2026-10-05T09:45:00-04:00"}]
+                + day_exits("2026-10-05", [15]))
+        s = summarize(recs)
+        self.assertEqual(list(s["by_symbol_weekday"]), ["? / Mon"])
+        self.assertEqual(s["by_symbol_weekday"]["? / Mon"]["net"], 15.0)
+
+
 if __name__ == "__main__":
     unittest.main()

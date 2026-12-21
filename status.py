@@ -102,6 +102,10 @@ else:
         print(f"  by symbol-signal {_k}: {_v['exits']} exits, "
               f"net {_v['net']:+.2f}, expectancy {_v['expectancy']:+.2f}, "
               f"win rate {_v['win_rate']:.1%}")
+    for _k, _v in _s["by_symbol_weekday"].items():
+        print(f"  by symbol-weekday {_k}: {_v['exits']} exits, "
+              f"net {_v['net']:+.2f}, expectancy {_v['expectancy']:+.2f}, "
+              f"win rate {_v['win_rate']:.1%}")
     _h = _s["hold"]
     if _h["timed_exits"]:
         print(f"  hold time: avg {_h['avg_hold_min']:.1f} min | "
@@ -131,7 +135,8 @@ else:
               f"win rate {_v['win_rate']:.1%}")
     if _s["undated_exits"]:
         print(f"  note: {_s['undated_exits']} exits have no usable date "
-              f"and are excluded from the by-day and by-weekday stats")
+              f"and are excluded from the by-day, by-weekday and "
+              f"by-symbol-weekday stats")
     if _s["untimed_exits"]:
         print(f"  note: {_s['untimed_exits']} exits have no usable time "
               f"and are excluded from the by-hour stats")
