@@ -1,0 +1,82 @@
+{
+ "status": "final",
+ "generated_at": "2026-12-22T15:55:10.413573-05:00",
+ "source": "alpaca-fills",
+ "farm": {
+  "trades": 5,
+  "wins": 3,
+  "losses": 2,
+  "pnl": 1479.0,
+  "win_rate": 0.6,
+  "avg_win": 583.67,
+  "avg_loss": 136.0,
+  "payoff": 4.2917,
+  "breakeven_win_rate": 0.189,
+  "expectancy": 295.8,
+  "profit_factor": 6.4375,
+  "max_drawdown": null,
+  "avg_hold_min": null
+ },
+ "houses": {
+  "QQQ": {
+   "trades": 1,
+   "wins": 1,
+   "losses": 0,
+   "pnl": 1127.0,
+   "win_rate": 1.0,
+   "avg_win": 1127.0,
+   "avg_loss": null,
+   "payoff": null,
+   "breakeven_win_rate": null,
+   "expectancy": 1127.0,
+   "profit_factor": Infinity,
+   "max_drawdown": null,
+   "avg_hold_min": null
+  },
+  "IWM": {
+   "trades": 1,
+   "wins": 1,
+   "losses": 0,
+   "pnl": 594.0,
+   "win_rate": 1.0,
+   "avg_win": 594.0,
+   "avg_loss": null,
+   "payoff": null,
+   "breakeven_win_rate": null,
+   "expectancy": 594.0,
+   "profit_factor": Infinity,
+   "max_drawdown": null,
+   "avg_hold_min": null
+  },
+  "SPY": {
+   "trades": 3,
+   "wins": 1,
+   "losses": 2,
+   "pnl": -242.0,
+   "win_rate": 0.3333,
+   "avg_win": 30.0,
+   "avg_loss": 136.0,
+   "payoff": 0.2206,
+   "breakeven_win_rate": 0.8193,
+   "expectancy": -80.67,
+   "profit_factor": 0.1103,
+   "max_drawdown": null,
+   "avg_hold_min": null
+  }
+ },
+ "health": {
+  "positions_at_close": 0,
+  "open_positions": [],
+  "data_lag_min": null,
+  "halts": null,
+  "pnl_estimated": true,
+  "unmatched_closes": 0
+ },
+ "reconciliation": {
+  "bot_estimated_pnl": 0.0,
+  "broker_realized_pnl": 1479.0,
+  "difference": 1479.0,
+  "avg_slippage_per_contract": 9.86,
+  "contracts_closed": 150
+ }
+}
