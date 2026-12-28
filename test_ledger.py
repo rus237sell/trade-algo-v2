@@ -814,5 +814,102 @@ class TestBySymbolWeekday(unittest.TestCase):
         self.assertEqual(s["by_symbol_weekday"]["? / Mon"]["net"], 15.0)
 
 
+class TestBySymbolSide(unittest.TestCase):
+    def test_empty_has_no_cross_buckets(self):
+        s = summarize([])
+        self.assertEqual(s["by_symbol_side"], {})
+
+    def test_cross_buckets_split_symbol_and_side_in_order(self):
+        # Inserted out of order on purpose: buckets order by symbol,
+        # then CALL, PUT, other sides, "?" last within the symbol.
+        recs = (exits([30], symbol="QQQ", side="PUT")
+                + exits([100, -40], symbol="QQQ", side="CALL")
+                + exits([-10], symbol="SPY", side="CALL")
+                + exits([20], symbol="IWM", side="PUT")
+                + exits([5], symbol="QQQ"))  # no side -> "?"
+        s = summarize(recs)
+        self.assertEqual(list(s["by_symbol_side"]),
+                         ["IWM / PUT", "QQQ / CALL", "QQQ / PUT",
+                          "QQQ / ?", "SPY / CALL"])
+        self.assertEqual(s["by_symbol_side"]["QQQ / CALL"]["net"], 60.0)
+        self.assertEqual(s["by_symbol_side"]["QQQ / CALL"]["exits"], 2)
+        self.assertEqual(s["by_symbol_side"]["QQQ / PUT"]["expectancy"],
+                         30.0)
+        self.assertEqual(s["by_symbol_side"]["SPY / CALL"]["net"], -10.0)
+        self.assertEqual(s["net"], 105.0)  # cross nets sum to overall
+
+    def test_cross_cut_unpools_what_both_parent_cuts_pool(self):
+        # Calls earn on QQQ and bleed on IWM: pooled by_side reads
+        # +10 for CALL, pooled by_symbol hides the direction split.
+        recs = (exits([60], symbol="QQQ", side="CALL")
+                + exits([-50], symbol="IWM", side="CALL")
+                + exits([-20], symbol="QQQ", side="PUT"))
+        s = summarize(recs)
+        self.assertEqual(s["by_side"]["CALL"]["net"], 10.0)
+        self.assertEqual(s["by_symbol"]["QQQ"]["net"], 40.0)
+        self.assertEqual(s["by_symbol_side"]["QQQ / CALL"]["net"], 60.0)
+        self.assertEqual(s["by_symbol_side"]["IWM / CALL"]["net"], -50.0)
+        self.assertEqual(s["by_symbol_side"]["QQQ / PUT"]["net"], -20.0)
+
+    def test_side_normalization_matches_by_side(self):
+        recs = (exits([10], symbol="QQQ", side="call")
+                + exits([20], symbol="QQQ", side="C")
+                + exits([30], symbol="QQQ", side=" Put ")
+                + exits([40], symbol="QQQ", side="P"))
+        s = summarize(recs)
+        self.assertEqual(list(s["by_symbol_side"]),
+                         ["QQQ / CALL", "QQQ / PUT"])
+        self.assertEqual(s["by_symbol_side"]["QQQ / CALL"]["net"], 30.0)
+        self.assertEqual(s["by_symbol_side"]["QQQ / PUT"]["net"], 70.0)
+
+    def test_cross_buckets_carry_path_stats(self):
+        recs = exits([100, -40, -20], symbol="IWM", side="PUT")
+        h = summarize(recs)["by_symbol_side"]["IWM / PUT"]
+        self.assertEqual(h["max_drawdown"], 60.0)
+        self.assertEqual(h["current_streak"], -2)
+
+    def test_unsignaled_and_undated_exits_are_still_crossed(self):
+        # The side lives on the exit alone, so an exit with no entry
+        # and no time still lands in a cross bucket — unlike the
+        # signal and weekday cross cuts, nothing is excluded.
+        recs = (exits([10], symbol="QQQ", side="CALL")
+                + [{"event": "exit", "est_pnl": 30, "symbol": "QQQ",
+                    "side": "CALL", "time": "garbage"}])
+        s = summarize(recs)
+        self.assertEqual(s["unsignaled_exits"], 2)
+        self.assertEqual(s["undated_exits"], 2)
+        self.assertEqual(list(s["by_symbol_side"]), ["QQQ / CALL"])
+        self.assertEqual(s["by_symbol_side"]["QQQ / CALL"]["net"], 40.0)
+        self.assertEqual(s["by_symbol_side"]["QQQ / CALL"]["exits"], 2)
+
+    def test_unpriced_exit_is_not_crossed(self):
+        recs = (exits([10], symbol="QQQ", side="CALL")
+                + [{"event": "exit", "symbol": "QQQ", "side": "PUT"}])
+        s = summarize(recs)
+        self.assertEqual(s["unpriced_exits"], 1)
+        self.assertEqual(list(s["by_symbol_side"]), ["QQQ / CALL"])
+        self.assertEqual(s["by_symbol_side"]["QQQ / CALL"]["net"], 10.0)
+
+    def test_entries_and_missing_symbol_bucket(self):
+        # An entry alone creates no bucket; a priced exit with no
+        # symbol buckets under "? / CALL", matching by_symbol's "?".
+        recs = ([{"event": "entry", "symbol": "QQQ", "side": "CALL",
+                  "time": "2026-10-05T09:45:00-04:00"}]
+                + exits([15], side="CALL"))
+        s = summarize(recs)
+        self.assertEqual(list(s["by_symbol_side"]), ["? / CALL"])
+        self.assertEqual(s["by_symbol_side"]["? / CALL"]["net"], 15.0)
+
+    def test_other_sides_sort_between_put_and_unknown(self):
+        recs = (exits([1], symbol="QQQ")
+                + exits([2], symbol="QQQ", side="STRADDLE")
+                + exits([3], symbol="QQQ", side="PUT")
+                + exits([4], symbol="QQQ", side="CALL"))
+        s = summarize(recs)
+        self.assertEqual(list(s["by_symbol_side"]),
+                         ["QQQ / CALL", "QQQ / PUT", "QQQ / STRADDLE",
+                          "QQQ / ?"])
+
+
 if __name__ == "__main__":
     unittest.main()

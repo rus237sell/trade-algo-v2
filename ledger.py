@@ -121,6 +121,23 @@ with no usable or impossible date lands in no cross bucket; that
 set is exactly `undated_exits` (the weekday comes from the exit's
 date alone), so no separate counter is kept.
 
+v2.20 adds the symbol x side cross cut: the same stats per
+(symbol, option side) pair, keyed "SYMBOL / CALL" etc. and ordered
+by symbol, then CALL, PUT, then any other side, with the unknown
+"?" side last. by_symbol pools both directions on an underlying
+together and by_side pools every underlying in a direction
+together, so neither answers whether a direction works on one
+underlying and fails on another — and direction is underlying-
+specific here: an upside break on QQQ rides the most trend-prone
+tape, while a downside break on IWM trades the noisiest one. An
+upside edge on QQQ and a downside bleed on IWM reads as a wash in
+both pooled cuts and as two clear facts in the cross cut. The
+side comes from the exit record alone (via _side_key, the same
+normalization by_side uses), so EVERY priced exit lands in a
+cross bucket — unsignaled, undated, and untimed exits included —
+and the cross nets sum to the overall net exactly; no separate
+excluded counter is kept.
+
 v2.16 adds the weekday cut: the same stats per weekday of exit
 (Mon-Sun, derived from the exit's ET calendar date). by_day lists
 each date on its own and the day aggregates pool every date
@@ -144,6 +161,11 @@ reconcile.py remains the fill-based check.
 # Weekday labels in week order (Monday first, matching
 # datetime.date.weekday()); by_weekday prints in this order.
 WEEKDAY_LABELS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+
+# Direction order for the symbol x side cross cut: CALL before PUT
+# (the system's upside triggers are listed first everywhere else),
+# any other normalized side after those, and the unknown "?" last.
+SIDE_ORDER = ("CALL", "PUT")
 
 # Hold-time buckets in session order: (label, upper bound in minutes,
 # exclusive). Anything at or past the last bound lands in HOLD_OVERFLOW.
@@ -457,6 +479,11 @@ def summarize(records, guard_target=DEFAULT_GUARD_TARGET,
     "SYMBOL / Mon" etc., ordered by symbol then Mon-Sun; a priced
     exit with no usable or impossible date lands in no cross
     bucket — that set is exactly `undated_exits`),
+    plus `by_symbol_side` (same stat shape, keyed
+    "SYMBOL / CALL" etc., ordered by symbol then CALL, PUT, other
+    sides, "?" last; the side comes from the exit alone, so every
+    priced exit lands in a cross bucket and the cross nets sum to
+    the overall net),
     `entries`, `recovered_exits`, `hold` (hold-time aggregates), and `days` (day-level aggregates
     from _day_aggregates, judged against guard_target /
     guard_max_loss).
@@ -514,6 +541,7 @@ def summarize(records, guard_target=DEFAULT_GUARD_TARGET,
     by_signal = {}
     by_symbol_signal = {}
     by_symbol_weekday = {}
+    by_symbol_side = {}
     by_hold = {}
     by_hour = {}
     by_entry_hour = {}
@@ -560,6 +588,9 @@ def summarize(records, guard_target=DEFAULT_GUARD_TARGET,
         by_reason.setdefault(rec.get("reason") or "?", []).append(pnl)
         by_symbol.setdefault(rec.get("symbol") or "?", []).append(pnl)
         by_side.setdefault(_side_key(rec), []).append(pnl)
+        by_symbol_side.setdefault(
+            f"{rec.get('symbol') or '?'} / {_side_key(rec)}",
+            []).append(pnl)
         if signal is None:
             unsignaled_exits += 1
         else:
@@ -628,6 +659,20 @@ def summarize(records, guard_target=DEFAULT_GUARD_TARGET,
     out["by_symbol_weekday"] = {
         k: _stats(v) for k, v in sorted(by_symbol_weekday.items(),
                                         key=_sw_order)}
+    # Cross buckets order by symbol, then CALL, PUT, any other
+    # side alphabetically, and the unknown "?" side last.
+    def _ss_order(item):
+        sym, _, side = item[0].rpartition(" / ")
+        if side in SIDE_ORDER:
+            rank, tie = SIDE_ORDER.index(side), ""
+        elif side == "?":
+            rank, tie = len(SIDE_ORDER) + 1, ""
+        else:
+            rank, tie = len(SIDE_ORDER), side
+        return (sym, rank, tie)
+    out["by_symbol_side"] = {
+        k: _stats(v) for k, v in sorted(by_symbol_side.items(),
+                                        key=_ss_order)}
     by_day = {}
     for day in sorted(day_pnls):
         stats = _stats(day_pnls[day])
